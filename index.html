@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>EMS Live Tracker</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background:#f8fafc; color:#1a1a2e; }
+.header { background: linear-gradient(135deg,#dc2626,#b91c1c); padding:16px 20px; }
+.header h1 { color:white; font-size:18px; font-weight:800; }
+.header p { color:rgba(255,255,255,0.8); font-size:12px; margin-top:2px; }
+.live-badge { display:inline-flex; align-items:center; gap:6px; background:rgba(255,255,255,0.2); padding:4px 10px; border-radius:20px; margin-top:8px; }
+.live-dot { width:8px; height:8px; border-radius:50%; background:#4ade80; animation:pulse 1.5s infinite; }
+.live-text { color:white; font-size:11px; font-weight:700; }
+@keyframes pulse { 0%,100%{opacity:1}50%{opacity:0.3} }
+.container { padding:16px; max-width:480px; margin:0 auto; }
+.card { background:white; border-radius:14px; padding:16px; margin-bottom:14px; box-shadow:0 2px 8px rgba(0,0,0,0.08); }
+.label { font-size:10px; font-weight:700; color:#9ca3af; letter-spacing:1.5px; text-transform:uppercase; margin-bottom:6px; }
+.patient-name { font-size:20px; font-weight:800; color:#1a1a2e; margin-bottom:4px; }
+.etype { font-size:13px; color:#6b7280; text-transform:capitalize; margin-bottom:6px; }
+.addr { font-size:12px; color:#9ca3af; }
+.status-val { font-size:15px; font-weight:700; color:#7c3aed; }
+#map { width:100%; height:280px; border-radius:14px; margin-bottom:14px; }
+.map-placeholder { height:280px; border-radius:14px; background:#eff6ff; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:8px; margin-bottom:14px; }
+.responder { display:flex; align-items:center; gap:12px; }
+.avatar { width:48px; height:48px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:16px; font-weight:800; color:white; flex-shrink:0; }
+.rname { font-size:15px; font-weight:700; color:#1a1a2e; }
+.rsub { font-size:11px; color:#6b7280; margin-top:2px; }
+.call-btn { background:#16a34a; color:white; border:none; border-radius:10px; padding:9px 14px; font-size:12px; font-weight:700; cursor:pointer; text-decoration:none; display:inline-block; white-space:nowrap; }
+.call-blue { background:#2563eb; }
+.call-red { background:#dc2626; }
+.wait-box { background:#fff7ed; border:1px solid #fed7aa; border-radius:10px; padding:12px; text-align:center; margin-bottom:10px; }
+.wait-text { font-size:12px; color:#ea580c; font-weight:600; }
+.step { display:flex; align-items:flex-start; gap:10px; margin-bottom:6px; }
+.dot { width:16px; height:16px; border-radius:50%; border:2px solid #d1d5db; background:white; flex-shrink:0; margin-top:2px; display:flex; align-items:center; justify-content:center; font-size:8px; color:white; }
+.dot.done { background:#2563eb; border-color:#2563eb; }
+.dot.active { border-color:#2563eb; }
+.stext { font-size:13px; color:#1a1a2e; }
+.stext.done { color:#2563eb; font-weight:600; }
+.sline { width:2px; height:16px; background:#d1d5db; margin-left:7px; }
+.sline.done { background:#2563eb; }
+.footer { text-align:center; padding:20px; color:#9ca3af; font-size:11px; line-height:18px; }
+.loading-box { text-align:center; padding:60px 20px; color:#6b7280; }
+.spinner { width:36px; height:36px; border:3px solid #e5e7eb; border-top-color:#dc2626; border-radius:50%; animation:spin 0.8s linear infinite; margin:0 auto 16px; }
+@keyframes spin { to{transform:rotate(360deg)} }
+.err { background:#fff5f5; border:1px solid #fca5a5; border-radius:14px; padding:30px; text-align:center; margin:20px 0; }
+</style>
+</head>
+<body>
+<div class="header">
+  <h1>🚨 EMS Live Tracker</h1>
+  <p>Emergency Management System — Zenvik AI</p>
+  <div class="live-badge"><div class="live-dot"></div><span class="live-text">LIVE UPDATES</span></div>
+</div>
+<div class="container" id="app">
+  <div class="loading-box"><div class="spinner"></div><p>Loading emergency details...</p></div>
+</div>
+<div class="footer">Powered by EMS App · Zenvik AI · zenvikai.com<br>This link is only valid during an active emergency.</div>
+
+<script>
+const SB_URL='https://knafvvbmjebarzeqtxrv.supabase.co';
+const SB_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtuYWZ2dmJtamViYXJ6ZXF0eHJ2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAzMjM4MjAsImV4cCI6MjA5NTg5OTgyMH0.1IUgg2qXHIckBDXVg6e_yksiWMiX-AXTDfYJRmEvevI';
+const MAPS_KEY='AIzaSyB4bYUdBNqueWDWczlYEo3us3OoF2fozOc';
+const {createClient}=supabase;
+const sb=createClient(SB_URL,SB_KEY);
+const params=new URLSearchParams(window.location.search);
+const eid=params.get('e');
+let emg=null,map=null,mapsReady=false,docMarker=null,ambMarker=null,patMarker=null;
+
+async function init(){
+  if(!eid){showError('No emergency ID in link.');return;}
+  await load();
+  subscribe();
+}
+
+async function load(){
+  const {data,error}=await sb.from('emergencies')
+    .select('*,patient:patient_id(id,name,mobile),doctor:doctor_id(id,name,mobile,doctor_profiles(certification,hospital,avg_rating)),ambulance:ambulance_id(id,name,mobile,ambulance_profiles(vehicle_no,avg_rating))')
+    .eq('id',eid).single();
+  if(error||!data){showError('Emergency not found or link expired.');return;}
+  emg=data;render();
+}
+
+function subscribe(){
+  sb.channel('web_track_'+eid)
+    .on('postgres_changes',{event:'UPDATE',schema:'public',table:'emergencies',filter:'id=eq.'+eid},
+      async p=>{
+        emg={...emg,...p.new};
+        if(p.new.doctor_id&&!emg.doctor){const{data}=await sb.from('profiles').select('*,doctor_profiles(certification,hospital,avg_rating)').eq('id',p.new.doctor_id).single();emg.doctor=data;}
+        if(p.new.ambulance_id&&!emg.ambulance){const{data}=await sb.from('profiles').select('*,ambulance_profiles(vehicle_no,avg_rating)').eq('id',p.new.ambulance_id).single();emg.ambulance=data;}
+        render();
+      }).subscribe();
+  setInterval(updateLocs,5000);
+}
+
+async function updateLocs(){
+  if(!map)return;
+  const ids=[emg.doctor?.id,emg.ambulance?.id].filter(Boolean);
+  if(!ids.length)return;
+  const{data}=await sb.from('live_locations').select('id,lat,lng').in('id',ids);
+  data?.forEach(l=>{
+    const pos=new google.maps.LatLng(l.lat,l.lng);
+    if(l.id===emg.doctor?.id&&docMarker)docMarker.setPosition(pos);
+    if(l.id===emg.ambulance?.id&&ambMarker)ambMarker.setPosition(pos);
+  });
+}
+
+function statusTxt(s){
+  return{pending:'Waiting for responders',assigned:'Doctor and Ambulance assigned',ambulance_en_route:'Ambulance en route',doctor_en_route:'Doctor en route',doctor_arrived:'Doctor arrived on scene',ambulance_arrived:'Ambulance arrived',patient_picked:'Patient picked up',hospital_reached:'Patient at hospital',resolved:'Emergency resolved'}[s]||s;
+}
+
+function steps(s){
+  return[
+    {t:'SOS Alert Sent',done:true},
+    {t:'Responders Assigned',done:s!=='pending',active:s==='pending'},
+    {t:'Responders En Route',done:['doctor_arrived','ambulance_arrived','patient_picked','hospital_reached','resolved'].includes(s),active:['assigned','ambulance_en_route','doctor_en_route'].includes(s)},
+    {t:'Help Arrived on Scene',done:['patient_picked','hospital_reached','resolved'].includes(s),active:['doctor_arrived','ambulance_arrived'].includes(s)},
+    {t:'Patient Picked Up',done:['hospital_reached','resolved'].includes(s),active:s==='patient_picked'},
+    {t:'At Hospital',done:s==='resolved',active:s==='hospital_reached'},
+  ];
+}
+
+function initials(n){return n?n.split(' ').map(w=>w[0]).join('').substring(0,2).toUpperCase():'?';}
+
+window.initMap=function(){
+  mapsReady=true;
+  if(!emg?.patient_lat)return;
+  const pp={lat:emg.patient_lat,lng:emg.patient_lng};
+  map=new google.maps.Map(document.getElementById('map'),{center:pp,zoom:14});
+  patMarker=new google.maps.Marker({position:pp,map,title:'Patient',icon:{url:'http://maps.google.com/mapfiles/ms/icons/red-dot.png'}});
+  if(emg.doctor?.id){sb.from('live_locations').select('lat,lng').eq('id',emg.doctor.id).single().then(({data})=>{if(data){const p={lat:data.lat,lng:data.lng};docMarker=new google.maps.Marker({position:p,map,title:'Doctor',icon:{url:'http://maps.google.com/mapfiles/ms/icons/blue-dot.png'}});}});}
+  if(emg.ambulance?.id){sb.from('live_locations').select('lat,lng').eq('id',emg.ambulance.id).single().then(({data})=>{if(data){const p={lat:data.lat,lng:data.lng};ambMarker=new google.maps.Marker({position:p,map,title:'Ambulance',icon:{url:'http://maps.google.com/mapfiles/ms/icons/green-dot.png'}});}});}
+};
+
+function render(){
+  if(!emg)return;
+  const e=emg;
+  const stps=steps(e.status);
+  document.getElementById('app').innerHTML=`
+    <div class="card">
+      <div class="label">PATIENT</div>
+      <div class="patient-name">${e.patient?.name||'Unknown'}</div>
+      <div class="etype">${(e.emergency_type||'').replace(/_/g,' ')}</div>
+      ${e.patient_address?`<div class="addr">📍 ${e.patient_address}</div>`:''}
+      <div style="margin-top:10px;padding-top:10px;border-top:1px solid #f3f4f6">
+        <div class="label">CURRENT STATUS</div>
+        <div class="status-val">${statusTxt(e.status)}</div>
+      </div>
+      <a href="tel:${e.patient?.mobile}" class="call-btn call-red" style="margin-top:12px;display:inline-block">📞 Call Patient</a>
+    </div>
+
+    ${e.patient_lat?`<div id="map"></div>`:`<div class="map-placeholder"><span style="font-size:32px">📍</span><p style="color:#6b7280;font-size:13px">Locating patient...</p></div>`}
+
+    <div class="label" style="margin-bottom:8px">DOCTOR</div>
+    ${e.doctor?`
+      <div class="card">
+        <div class="responder">
+          <div class="avatar" style="background:#2563eb">${initials(e.doctor.name)}</div>
+          <div style="flex:1">
+            <div class="label">ASSIGNED DOCTOR</div>
+            <div class="rname">${e.doctor.name}</div>
+            <div class="rsub">${e.doctor.doctor_profiles?.certification||'MBBS'} · ${e.doctor.doctor_profiles?.hospital||'Hospital'}</div>
+          </div>
+          <a href="tel:${e.doctor.mobile}" class="call-btn call-blue">📞 Call</a>
+        </div>
+      </div>
+    `:`<div class="wait-box"><p class="wait-text">⏳ Assigning doctor...</p></div>`}
+
+    <div class="label" style="margin-bottom:8px">AMBULANCE</div>
+    ${e.ambulance?`
+      <div class="card">
+        <div class="responder">
+          <div class="avatar" style="background:#16a34a">${initials(e.ambulance.name)}</div>
+          <div style="flex:1">
+            <div class="label">AMBULANCE DRIVER</div>
+            <div class="rname">${e.ambulance.name}</div>
+            <div class="rsub">Vehicle: ${e.ambulance.ambulance_profiles?.vehicle_no||'N/A'}</div>
+          </div>
+          <a href="tel:${e.ambulance.mobile}" class="call-btn">📞 Call</a>
+        </div>
+      </div>
+    `:`<div class="wait-box"><p class="wait-text">⏳ Assigning ambulance...</p></div>`}
+
+    <div class="label" style="margin-bottom:8px">STATUS TIMELINE</div>
+    <div class="card">
+      ${stps.map((s,i)=>`
+        <div class="step"><div class="dot ${s.done?'done':s.active?'active':''}">${s.done?'&#10003;':''}</div><div class="stext ${s.done?'done':''}">${s.t}</div></div>
+        ${i<stps.length-1?`<div class="sline ${s.done?'done':''}"></div>`:''}
+      `).join('')}
+    </div>
+  `;
+
+  if(e.patient_lat&&!document.getElementById('gmap-script')){
+    const sc=document.createElement('script');
+    sc.id='gmap-script';
+    sc.src='https://maps.googleapis.com/maps/api/js?key='+MAPS_KEY+'&callback=initMap';
+    sc.async=true;
+    document.head.appendChild(sc);
+  }else if(mapsReady&&e.patient_lat&&!map){initMap();}
+}
+
+function showError(msg){document.getElementById('app').innerHTML=`<div class="err"><p style="font-size:36px;margin-bottom:12px">⚠️</p><p style="font-weight:700;font-size:16px;margin-bottom:8px">Error</p><p style="font-size:13px;color:#6b7280">${msg}</p></div>`;}
+init();
+</script>
+</body>
+</html>
